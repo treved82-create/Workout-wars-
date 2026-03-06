@@ -1,0 +1,223 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() => runApp(const WorkoutGame());
+
+class WorkoutGame extends StatelessWidget {
+  const WorkoutGame({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Workout Beast',
+      theme: ThemeData.dark().copyWith(
+        primaryColor: Colors.orangeAccent,
+        scaffoldBackgroundColor: Colors.black87,
+      ),
+      home: const HomeScreen(),
+    );
+  }
+}
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  String todayWorkout = "Chest Day";
+  int totalPoints = 0;
+  DateTime? lastWorkout;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      totalPoints = prefs.getInt('points') ?? 0;
+      final last = prefs.getString('lastWorkout');
+      if (last != null) lastWorkout = DateTime.parse(last);
+    });
+    _updateToday();
+  }
+
+  void _updateToday() {
+    if (lastWorkout == null) {
+      todayWorkout = "Tap 'Start Workout' to begin!";
+      return;
+    }
+    final daysSince = DateTime.now().difference(lastWorkout!).inDays;
+    if (daysSince % 2 == 0) {
+      todayWorkout = "Rest Day – Recharge!";
+    } else {
+      final cycle = (daysSince \~/ 2) % 4;
+      todayWorkout = ['Chest Day', 'Back Day', 'Arms & Shoulders', 'Legs Day'] ;
+    }
+  }
+
+  void _saveData() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('points', totalPoints);
+    if (lastWorkout != null) {
+      await prefs.setString('lastWorkout', lastWorkout!.toIso8601String());
+    }
+  }
+
+  void _addPoints(int pts) {
+    setState(() => totalPoints += pts);
+    _saveData();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text("Workout Beast"),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Text("Score: $totalPoints", style: const TextStyle(fontSize: 20)),
+          ), Text(
+              todayWorkout,
+              style: const TextStyle(fontSize: 40, fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 40),
+            ElevatedButton(
+              onPressed: () {
+                if (todayWorkout.contains("Rest")) return;
+                setState(() => lastWorkout = DateTime.now());
+                _saveData();
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const WorkoutScreen()),
+                );
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orangeAccent,
+                padding: const EdgeInsets.symmetric(horizontal: 50, vertical: 20),
+              ),
+              child: const Text("Start Workout", style: TextStyle(fontSize: 24)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class WorkoutScreen extends StatefulWidget {
+  const WorkoutScreen({super.key});
+
+  @override
+  State<WorkoutScreen> createState() => _WorkoutScreenState();
+}
+
+class _WorkoutScreenState extends State<WorkoutScreen> {
+  int currentSet = 1;
+  int reps = 10;
+  double weight = 60.0; // start light
+  double lastMaxWeight = 60.0;
+  bool didDrop = false;
+  int pointsEarned = 0;
+
+  final prefsKey = 'bench_history';
+
+  Future<void> _logSet() async {
+    final prefs = await SharedPreferences.getInstance();
+    final history = prefs.getStringList(prefsKey) ?? [];
+    final entry = "$weight x $reps";
+    history.add(entry);
+    await prefs.setStringList(prefsKey, history);
+
+    // Pyramid logic
+    if (reps >= 12) {
+      pointsEarned += 30; // 12-rep streak
+      weight += 5; // skip up
+      if (weight > lastMaxWeight) {
+        lastMaxWeight = weight;
+        pointsEarned += 50; // PB!
+      }
+    } else if (reps <= 6) {
+      if (!didDrop) {
+        weight -= 20; // drop four "weights" (assuming 5kg steps)
+        didDrop = true;
+      } else {
+        weight -= 5; // keep dropping till 12
+      }
+      if (reps >= 12 && didDrop) pointsEarned += 15; // drop-set win
+    } else {
+      // normal: go up one
+      weight += 5;
+    }
+
+    // No-drop bonus if finished without drop
+    if (currentSet == 4 && !didDrop) pointsEarned += 20;
+
+    if (currentSet < 4) {
+      setState(() => currentSet++);
+    } else {
+      // Day complete bonus
+      pointsEarned += 100;
+      // Reset for next time
+      didDrop = false;
+      currentSet = 1;
+      weight = 60.0;
+      Navigator.pop(context);
+    }
+
+    // Award points
+    if (pointsEarned > 0) {
+      (context.findAncestorStateOfType<_HomeScreenState>())?._addPoints(pointsEarned);
+      setState(() => pointsEarned = 0);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text("Flat Bench – Set $currentSet")),
+      body: Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text("Weight: ${weight.toStringAsFixed(1)} kg", style: const TextStyle(fontSize: 32)),
+            const SizedBox(height: 30),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.remove_circle, size: 50),
+                  onPressed: () => setState(() => reps = (reps - 1).clamp(1, 20)),
+                ),
+                Text("$reps reps", style: const TextStyle(fontSize: 48)),
+                IconButton(
+                  icon: const Icon(Icons.add_circle, size: 50),
+                  onPressed: () => setState(() => reps = (reps + 1).clamp(1, 20)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 40),
+            ElevatedButton(
+              onPressed: _logSet,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.greenAccent,
+                padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 20),
+              ),
+              child: Text("Log Set $currentSet", style: const TextStyle(fontSize: 24)),
+            ),
+            const SizedBox(height: 20),
+            Text("Points this set: $pointsEarned", style: const TextStyle(fontSize: 18, color: Colors.orangeAccent)),
+          ],
+        ),
+      ),
+    );
+  }
+}
