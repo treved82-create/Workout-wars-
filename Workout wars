@@ -1,0 +1,92 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:convert';
+
+void main() => runApp(const WorkoutGame());
+
+class WorkoutGame extends StatelessWidget {
+  const WorkoutGame({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Workout Beast',
+      theme: ThemeData.dark().copyWith(
+        primaryColor: Colors.orangeAccent,
+        scaffoldBackgroundColor: Colors.black87,
+      ),
+      home: const HomeScreen(),
+    );
+  }
+}
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  String todayWorkout = "Chest Day";
+  int totalPoints = 0;
+  DateTime? lastWorkout;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      totalPoints = prefs.getInt('points') ?? 0;
+      final last = prefs.getString('lastWorkout');
+      if (last != null) lastWorkout = DateTime.parse(last);
+    });
+    _updateToday();
+  }
+
+  void _updateToday() {
+    if (lastWorkout == null) return;
+    final daysSince = DateTime.now().difference(lastWorkout!).inDays;
+    if (daysSince % 2 == 0) {
+      // Even days: rest
+      todayWorkout = "Rest Day – Come back tomorrow!";
+    } else {
+      final cycle = (daysSince \~/ 2) % 4;
+      todayWorkout = ['Chest Day', 'Back Day', 'Arms & Shoulders', 'Legs Day'] ;
+    }
+  }
+
+  void _saveData() async {
+    final prefs = await SharedPreferences.getInstance();
+    prefs.setInt('points', totalPoints);
+    if (lastWorkout != null) prefs.setString('lastWorkout', lastWorkout!.toIso8601String());
+  }
+
+  void _addPoints(int pts) {
+    setState(() => totalPoints += pts);
+    _saveData();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text("Workout Beast"),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.all(12.0),
+            child: Text("Score: $totalPoints", style: const TextStyle(fontSize: 18)),
+          ),
+        ],
+      ),
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              todayWorkout,
+              style: const TextStyle(fontSize: 36
